@@ -1,13 +1,60 @@
 #!/usr/bin/env bash
+# Start the isolde container for the current directory and print its RDP
+# address. Optionally open the desktop in Remmina, a shell, or both:
+#
+#   isolde                  start the container
+#   isolde shell            and open a shell in it
+#   isolde remmina          and open the desktop in Remmina
+#   isolde remmina shell    and do both (in either order)
 set -euo pipefail
 
-case "${1:-}" in
-  "" | shell) ;;
-  *)
-    echo "usage: isolde [shell]" >&2
-    exit 2
-    ;;
-esac
+usage() {
+  echo "usage: isolde [remmina] [shell]" >&2
+  exit 2
+}
+
+want_remmina=0
+want_shell=0
+for arg in "$@"; do
+  case $arg in
+    remmina) want_remmina=1 ;;
+    shell) want_shell=1 ;;
+    *) usage ;;
+  esac
+done
+
+# Remmina decrypts the password in a URI with the secret in its preferences,
+# so encrypt it the same way: Triple DES in CBC mode, with the first 24 bytes
+# of the secret as the key and the next 8 as the IV, and the password padded
+# with zero bytes to the next multiple of 8. `remmina --encrypt-password`
+# does the same, but hangs when Remmina is already running.
+remmina_encrypt_password() {
+  local pref secret secret_hex length
+  pref="${XDG_CONFIG_HOME:-$HOME/.config}/remmina/remmina.pref"
+  secret=$(sed -n 's/^secret=//p' "$pref" 2>/dev/null | head -n 1) || true
+  if [ -z "$secret" ]; then
+    echo "no secret in $pref: start Remmina once, then try again" >&2
+    exit 1
+  fi
+  secret_hex=$(base64 -d <<<"$secret" 2>/dev/null | head -c 32 | od -An -v -tx1 | tr -d ' \n') || true
+  if [ ${#secret_hex} -ne 64 ]; then
+    echo "the secret in $pref isn't valid: expected at least 32 bytes of base64" >&2
+    exit 1
+  fi
+  length=$(printf %s "$RDP_PASSWORD" | wc -c)
+  { printf %s "$RDP_PASSWORD"; head -c $((8 - length % 8)) /dev/zero; } |
+    openssl enc -des-ede3-cbc -nopad -K "${secret_hex:0:48}" -iv "${secret_hex:48:16}" |
+    base64 -w0
+}
+
+# Check what Remmina needs before starting anything.
+if [ "$want_remmina" = 1 ]; then
+  : "${RDP_PASSWORD:?export RDP_PASSWORD first}"
+  for cmd in remmina setsid openssl base64 od; do
+    command -v "$cmd" >/dev/null || { echo "$cmd not found" >&2; exit 1; }
+  done
+  encrypted=$(remmina_encrypt_password)
+fi
 
 script_dir=$(dirname "$(readlink -f "$0")")
 dir=$(pwd -P)
@@ -26,8 +73,16 @@ if [ -z "$(docker ps -q -f "name=^${name}$")" ]; then
     isolde >/dev/null
 fi
 
-echo "$dir -> RDP at $(docker port "$name" 3389) (user: dev)"
+addr=$(docker port "$name" 3389 | head -n 1)
+echo "$dir -> RDP at $addr (user: dev)"
 
-if [ "${1:-}" = shell ]; then
+if [ "$want_remmina" = 1 ]; then
+  # Don't percent-encode the URI: Remmina treats anything after a % as the
+  # connection name. Detach Remmina so it keeps running after the shell
+  # closes, and don't leave it holding the terminal, or the terminal can't close.
+  setsid -f remmina -c "rdp://dev:$encrypted@$addr" </dev/null >/dev/null 2>&1
+fi
+
+if [ "$want_shell" = 1 ]; then
   exec docker exec -it -e TERM -e COLORTERM -u dev -w /workspace "$name" bash -l
 fi

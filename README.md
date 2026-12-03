@@ -60,23 +60,22 @@ If the container isn't running, this starts it first, which requires `RDP_PASSWO
 
 The shell uses your terminal's `TERM` and `COLORTERM` settings, so colors match your terminal.
 
-### Open Remmina and a shell together
+### Open the desktop in Remmina
 
-If you use Remmina, `isolde-remmina` starts the container, opens the desktop in Remmina, and then opens `isolde shell`. Put it on your `PATH` next to `isolde`:
-
-```bash
-ln -s "$PWD/isolde-remmina" ~/.local/bin/isolde-remmina
-```
-
-Then run it from the project directory:
+If you use Remmina, `isolde remmina` starts the container if needed and opens the desktop in Remmina, already logged in. Add `shell` to also open a shell, as with `isolde shell`:
 
 ```bash
 cd ~/projects/foo
 export RDP_PASSWORD='choose-something'
-isolde-remmina
+isolde remmina          # Remmina only
+isolde remmina shell    # Remmina, then a shell
 ```
 
-It needs `openssl` on the host, and Remmina must have been started at least once, because the script encrypts the password with the key Remmina keeps in `~/.config/remmina/remmina.pref`.
+The order of `remmina` and `shell` doesn't matter. Remmina always opens first, because the shell takes over the terminal.
+
+This needs `openssl` on the host, and Remmina must have been started at least once, because `isolde` encrypts the password with the key Remmina keeps in `~/.config/remmina/remmina.pref`. `RDP_PASSWORD` must be set even if the container is already running, because Remmina uses it to log in.
+
+To have the desktop resize with the Remmina window, turn on **If supported, launch with dynamic resolution by default** on the Appearance tab of Remmina's preferences.
 
 The password only takes effect when the container starts. If the container is already running with a different password, Remmina's login fails.
 
