@@ -6,6 +6,8 @@
 #   isolde shell            and open a shell in it
 #   isolde remmina          and open the desktop in Remmina
 #   isolde remmina shell    and do both (in either order)
+#
+# The RDP password comes from RDP_PASSWORD, or is asked for when needed.
 set -euo pipefail
 
 usage() {
@@ -22,6 +24,26 @@ for arg in "$@"; do
     *) usage ;;
   esac
 done
+
+# Use RDP_PASSWORD if it's set, otherwise ask without echoing it, so the
+# password stays out of the shell history. Pass "confirm" to ask twice.
+ensure_password() {
+  local again
+  [ -n "${RDP_PASSWORD:-}" ] && return
+  if [ ! -t 0 ]; then
+    echo "set RDP_PASSWORD, or run isolde in a terminal to be asked for it" >&2
+    exit 1
+  fi
+  read -rsp "RDP password: " RDP_PASSWORD
+  echo >&2
+  [ -n "$RDP_PASSWORD" ] || { echo "the password can't be empty" >&2; exit 1; }
+  if [ "${1:-}" = confirm ]; then
+    read -rsp "Repeat it: " again
+    echo >&2
+    [ "$again" = "$RDP_PASSWORD" ] || { echo "the passwords don't match" >&2; exit 1; }
+  fi
+  export RDP_PASSWORD
+}
 
 # Remmina decrypts the password in a URI with the secret in its preferences,
 # so encrypt it the same way: Triple DES in CBC mode, with the first 24 bytes
@@ -47,13 +69,10 @@ remmina_encrypt_password() {
     base64 -w0
 }
 
-# Check what Remmina needs before starting anything.
 if [ "$want_remmina" = 1 ]; then
-  : "${RDP_PASSWORD:?export RDP_PASSWORD first}"
   for cmd in remmina setsid openssl base64 od; do
     command -v "$cmd" >/dev/null || { echo "$cmd not found" >&2; exit 1; }
   done
-  encrypted=$(remmina_encrypt_password)
 fi
 
 script_dir=$(dirname "$(readlink -f "$0")")
@@ -61,8 +80,22 @@ dir=$(pwd -P)
 base=$(printf %s "$(basename "$dir")" | tr -c 'a-zA-Z0-9_.-' '-' | cut -c1-40)
 name="isolde-${base}-$(printf %s "$dir" | sha256sum | cut -c1-12)"
 
-if [ -z "$(docker ps -q -f "name=^${name}$")" ]; then
-  : "${RDP_PASSWORD:?export RDP_PASSWORD first}"
+running=0
+[ -n "$(docker ps -q -f "name=^${name}$")" ] && running=1
+
+# A new container needs the password to set it, and Remmina needs it to log in.
+if [ "$running" = 0 ]; then
+  ensure_password confirm
+elif [ "$want_remmina" = 1 ]; then
+  ensure_password
+fi
+
+# Encrypt before starting anything, so a Remmina problem stops isolde early.
+if [ "$want_remmina" = 1 ]; then
+  encrypted=$(remmina_encrypt_password)
+fi
+
+if [ "$running" = 0 ]; then
   docker volume create --label "isolde.path=$dir" "$name" >/dev/null
   docker run -d --rm --init --name "$name" --hostname isolde --shm-size=1g \
     --security-opt "seccomp=$script_dir/seccomp_profile.json" \

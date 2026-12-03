@@ -34,17 +34,22 @@ Start a container from the directory you want to work in:
 
 ```bash
 cd ~/projects/foo
-export RDP_PASSWORD='choose-something'
 isolde
 ```
 
-The script prints the address to connect to:
+When it starts a container, `isolde` asks you to choose a password for the desktop, twice. Then it prints the address to connect to:
 
 ```
+RDP password:
+Repeat it:
 /home/you/projects/foo -> RDP at 127.0.0.1:49153 (user: dev)
 ```
 
-Connect your RDP client to that address and log in as `dev` with your `RDP_PASSWORD`. Choose the `Xorg` session if prompted.
+Connect your RDP client to that address and log in as `dev` with that password. Choose the `Xorg` session if prompted.
+
+The password applies until the container stops. Running `isolde` again while the container is running doesn't ask for it.
+
+To skip the prompt, for example in a script, set `RDP_PASSWORD` instead. Avoid typing `export RDP_PASSWORD=...` in an interactive shell, because the password then stays in your shell history.
 
 Running `isolde` again in the same directory prints the address of the running container. The address can change each time the container starts.
 
@@ -56,7 +61,7 @@ Run this from the project directory to open a shell in `/workspace` without usin
 isolde shell
 ```
 
-If the container isn't running, this starts it first, which requires `RDP_PASSWORD` to be set. Typing `exit` closes the shell, and the container keeps running.
+If the container isn't running, this starts it first and asks for a password. Typing `exit` closes the shell, and the container keeps running.
 
 The shell uses your terminal's `TERM` and `COLORTERM` settings, so colors match your terminal.
 
@@ -66,14 +71,13 @@ If you use Remmina, `isolde remmina` starts the container if needed and opens th
 
 ```bash
 cd ~/projects/foo
-export RDP_PASSWORD='choose-something'
 isolde remmina          # Remmina only
 isolde remmina shell    # Remmina, then a shell
 ```
 
 The order of `remmina` and `shell` doesn't matter. Remmina always opens first, because the shell takes over the terminal.
 
-This needs `openssl` on the host, and Remmina must have been started at least once, because `isolde` encrypts the password with the key Remmina keeps in `~/.config/remmina/remmina.pref`. `RDP_PASSWORD` must be set even if the container is already running, because Remmina uses it to log in.
+This needs `openssl` on the host, and Remmina must have been started at least once, because `isolde` encrypts the password with the key Remmina keeps in `~/.config/remmina/remmina.pref`. `isolde remmina` asks for the password even if the container is already running, because Remmina uses it to log in. Enter the one you chose when the container started.
 
 To have the desktop resize with the Remmina window, turn on **If supported, launch with dynamic resolution by default** on the Appearance tab of Remmina's preferences.
 
@@ -89,7 +93,7 @@ Container names are also printed by `docker ps`.
 docker stop isolde-<name>-<hash>
 ```
 
-To stop it from inside the RDP session, open a terminal and run the command below. When `sudo` asks for a password, use your `RDP_PASSWORD`.
+To stop it from inside the RDP session, open a terminal and run the command below. When `sudo` asks for a password, use the RDP password.
 
 ```bash
 sudo kill 1
@@ -294,7 +298,7 @@ Existing homes receive the app's new files on the next start, but not changes to
 
 isolde is for running your own tools on your own machine. It keeps projects apart from each other, but it isn't a strong security boundary.
 
-- **The password is visible on the host:** `RDP_PASSWORD` is stored in the container's settings, so anyone who can run `docker inspect` can read it. Anyone with Docker access can control the host anyway, but don't reuse a password from elsewhere.
+- **The password is visible on the host:** the RDP password is stored in the container's settings, so anyone who can run `docker inspect` can read it. Anyone with Docker access can control the host anyway, but don't reuse a password from elsewhere.
 - **The password also unlocks `sudo`:** the `dev` user has full root access inside the container.
 - **Programs can change your project:** anything running in the container, including Claude Code, can read and change the mounted project directory and that project's home, and has full network access.
 - **Ports are local only:** RDP, and Chromium's debugging port if you open it, can only be reached from the host. xrdp uses a self-signed certificate, so your RDP client will warn about it. For remote access, use an SSH tunnel as described below.
