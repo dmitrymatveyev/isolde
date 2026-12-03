@@ -49,7 +49,7 @@ Connect your RDP client to that address and log in as `dev` with that password. 
 
 The password applies until the container stops. Running `isolde` again while the container is running doesn't ask for it.
 
-To skip the prompt, for example in a script, set `RDP_PASSWORD` instead. Avoid typing `export RDP_PASSWORD=...` in an interactive shell, because the password then stays in your shell history.
+To skip the prompt, for example in a script, set `RDP_PASSWORD` instead. Avoid typing `export RDP_PASSWORD=...` in an interactive shell, because the password then stays in your shell history. To remove it from there, see [Remove passwords from your shell history](#remove-passwords-from-your-shell-history).
 
 Running `isolde` again in the same directory prints the address of the running container. The address can change each time the container starts.
 
@@ -304,6 +304,27 @@ isolde is for running your own tools on your own machine. It keeps projects apar
 - **Ports are local only:** RDP, and Chromium's debugging port if you open it, can only be reached from the host. xrdp uses a self-signed certificate, so your RDP client will warn about it. For remote access, use an SSH tunnel as described below.
 - **Chromium's sandbox depends on the seccomp profile:** see [Chromium sandbox](#chromium-sandbox). If you use logged-in portals with Claude Code, read [Risks](#risks).
 - **tmux passes control sequences through:** see [tmux](#tmux).
+
+### Remove passwords from your shell history
+
+If you've typed `export RDP_PASSWORD=...` in a terminal, the password is in your shell history. `clean-history.sh` removes every line that mentions `RDP_PASSWORD` from `~/.bash_history` and `~/.zsh_history`. Each open terminal keeps its own copy of the history and writes it back when it closes, so follow these steps in order:
+
+1. Close all other terminals, so they save their history before the cleanup.
+2. From the isolde repository directory, run:
+
+   ```bash
+   ./clean-history.sh
+   ```
+
+3. Stop the current terminal from writing the old lines back. In bash, run `history -c && history -r`. In zsh, close the terminal with `kill -9 $$`, which exits without saving history.
+4. Check that nothing is left, then delete the backups the script made, because they still contain the passwords:
+
+   ```bash
+   grep -c RDP_PASSWORD ~/.bash_history ~/.zsh_history 2>/dev/null
+   rm -f ~/.bash_history.before-cleanup ~/.zsh_history.before-cleanup
+   ```
+
+The script only finds lines that mention `RDP_PASSWORD`. If you typed the password anywhere else, search your history for it and delete those lines by hand. Shells other than bash and zsh aren't covered.
 
 ## Remote access
 
